@@ -1,0 +1,12 @@
+{
+  "opportunity_name": "Beacon contact-center RFP",
+  "rfp_text": "Beacon Systems requests proposals for a multilingual omnichannel customer service contact center. Evaluation criteria are weighted across technical proposal, implementation, quality assurance, and cost. Vendor questions are due before an oral presentation and demonstration. The response is due in 28 calendar days. Beacon expects to shortlist 3 vendors and values analytics and AI-assisted quality monitoring.",
+  "context": {
+    "lead_source": "warm_direct",
+    "relationship": "months",
+    "deal_size": "500k_3m",
+    "champion": "yes",
+    "incumbent": "weak",
+    "document_type": "rfp"
+  }
+}

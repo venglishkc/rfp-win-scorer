@@ -1,41 +1,86 @@
-# RFP Win-Probability Scorer
+# RFP Pursuit Scorer
 
-A single-file web app that scores an RFP and returns a weighted 100-point score, an estimated win probability, and a pursue/pass recommendation. It helps a sales team answer one question fast: **which RFPs are actually worth the effort?**
+A FastAPI application that turns an RFP plus deal context into an explainable 100-point pursuit score, a recommendation, and the evidence that drove each criterion. It combines deterministic commercial rules with either a configured LLM document analyzer or a transparent offline signal analyzer.
 
-The scoring is **hybrid** — lightweight LLM inference reads the RFP document and scores the criteria that require reading prose, while deal-context criteria (lead source, relationship, capacity) are scored by a deterministic rules engine. Probabilities are calibrated against historical win/loss patterns.
+![Fixture score report](docs/rfp-score-report.png)
 
-> Sample/demo version. The company name (`Northstar CX`), win rates, and calibration numbers here are illustrative placeholders. Swap in your own rubric weights and calibration data.
+## Business problem
 
-## Demo
+RFP teams often confuse a detailed document with a winnable deal. A useful bid decision must combine prose signals—evaluation clarity, incumbent bias, timeline, Q&A access—with commercial context such as relationship, deal size, and champion strength. This service makes those judgments explicit and fails closed when document analysis is unavailable.
 
-Open `index.html` in any modern browser — no build step, no server. Paste an RFP plus the deal context, and the app returns a score breakdown, a win-probability gauge, and a recommendation. History persists in `localStorage`.
+## Architecture and data flow
 
-> Add screenshots to `screenshots/` and embed them here.
+```text
+POST /api/v1/score
+  RFP text + deal context
+            |
+     +------+------+
+     |             |
+rules engine   document analyzer
+(61 points)    (39 points)
+     |          |       |
+     |       configured  offline signal
+     |          LLM      analyzer
+     +------v------+
+        validated rubric
+              |
+              v
+ score + breakdown + recommendation
+ win_probability = null until calibrated
+```
 
-## How it works
+The LLM boundary accepts only a fixed JSON schema and rejects malformed or out-of-range responses. If a configured provider fails, the API returns `document_analysis_unavailable` and no full score or recommendation; it does not substitute midpoint values. The offline analyzer is a separate, explicitly labeled deterministic demo mode.
 
-| Layer | Role |
-|---|---|
-| **Rules engine** | Scores deal-context criteria (lead source & relationship, response capacity) deterministically — these are the strongest, most reliable predictors. |
-| **LLM inference** | Reads the RFP text and scores document-quality and fit criteria (industry fit, competitive field, wired-vendor red flags, timeline realism). |
-| **Calibration** | Maps the 100-point score to a win probability anchored on a historical baseline win rate. |
-| **Persistence** | Past scores are saved in `localStorage` so the history accumulates client-side. |
+## Setup
 
-See [`scoring-model.md`](scoring-model.md) for the full rubric, weights, and the LLM prompt contract.
+Requires Python 3.10+.
 
-## Tech
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
 
-- Plain HTML/CSS/JS, single file.
-- [Chart.js](https://www.chartjs.org/) for the score visualization (CDN, SRI-pinned).
-- LLM inference via a hosted model endpoint for document-content scoring.
+Open `http://127.0.0.1:8000` for the frontend or `http://127.0.0.1:8000/docs` for the OpenAPI interface.
 
-## Why this design
+By default, the app uses `offline_signals`, a transparent keyword/schedule analyzer suitable for the included fixture. To use an OpenAI-compatible provider:
 
-- **Rules where rules win.** The biggest predictor (lead source / relationship) is structured data, so it should be deterministic — not left to an LLM.
-- **LLM where judgment is needed.** Reading an RFP for "is this wired for an incumbent?" is exactly the fuzzy reading task an LLM is good at.
-- **Calibrated, not vibes.** A raw score is meaningless without anchoring it to a real baseline win rate, so the model maps score → probability against history.
+```text
+RFP_ANALYZER_MODE=llm
+RFP_LLM_ENDPOINT=https://provider.example/v1/chat/completions
+RFP_LLM_API_KEY=...
+RFP_LLM_MODEL=...
+```
 
-## Limitations
+Credentials stay server-side. No live provider is required for tests.
 
-- Calibration is only as good as the historical sample behind it; recalibrate as more closed deals accumulate.
-- LLM scores can vary run-to-run; the deterministic half keeps the total stable.
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The suite covers deterministic scoring, threshold decisions, offline signal evidence, schema rejection, provider failure without midpoint fallback, API health, and API scoring.
+
+## Failure handling
+
+- RFP text shorter than 200 characters is rejected by request validation.
+- Every document score is range-checked before it enters the rubric.
+- Configured LLM timeouts, HTTP errors, invalid JSON, and schema drift return an unavailable state with no full score.
+- The frontend renders API errors without inventing a result.
+- Win probability remains `null` because this public repository contains no verified closed-deal calibration dataset.
+
+## Verified case study
+
+The fictional fixture produces a reproducible score and criterion breakdown in offline mode, and the automated suite verifies the scoring and fail-closed paths. The repository does not claim a historical win rate, calibrated probability, revenue lift, or improved bid conversion.
+
+## Files
+
+- `app/main.py` — FastAPI routes and static frontend.
+- `app/scoring.py` — deterministic rubric and recommendation rules.
+- `app/analyzers.py` — offline analyzer and optional LLM adapter.
+- `app/models.py` — validated request and response contracts.
+- `examples/sample_request.json` — fictional reproducible input.
+- `tests/` — unit and API regression tests.
